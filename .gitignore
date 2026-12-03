@@ -1,0 +1,6 @@
+/data/farm.db
+/data/farm.db-*
+/data/backups/
+/.env
+/.env.*
+/tmp-db-*.php

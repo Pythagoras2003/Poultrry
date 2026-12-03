@@ -30,5 +30,5 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         <input type="password" name="password" required>
         <button type="submit">Sign In</button>
     </form>
-    <p class="hint">Default admin credentials: <strong>admin</strong> / <strong>farm1234</strong></p>
+    <p class="hint">Need an account? <a href="index.php?page=register">Register here</a>, or contact the farm administrator for access.</p>
 </div>

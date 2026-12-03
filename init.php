@@ -30,8 +30,14 @@ function init_db() {
         price REAL,
         unit TEXT,
         category TEXT,
-        stock INTEGER
+        stock INTEGER,
+        is_active INTEGER NOT NULL DEFAULT 1
     )");
+    $productCols = $pdo->query('PRAGMA table_info(products)')->fetchAll(PDO::FETCH_COLUMN, 1);
+    if (!in_array('is_active', $productCols, true)) {
+        $pdo->exec('ALTER TABLE products ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1');
+    }
+    $pdo->prepare('UPDATE products SET is_active = 0 WHERE name = ?')->execute(['Egg crate 60']);
 
     $pdo->exec("CREATE TABLE IF NOT EXISTS orders (
         id INTEGER PRIMARY KEY,
@@ -83,7 +89,6 @@ function init_db() {
         $products = [
             ['Broiler bird', 'Live broiler ready to sell', 90.00, 'bird', 'broiler', 10],
             ['Egg crate 30', '30-pack eggs', 70.00, 'crate', 'eggs', 50],
-            ['Egg crate 60', '60-pack eggs', 120.00, 'crate', 'eggs', 30],
             ['Single egg', 'Individual egg', 3.00, 'egg', 'eggs', 200],
         ];
         $insert = $pdo->prepare('INSERT INTO products (name, description, price, unit, category, stock) VALUES (?, ?, ?, ?, ?, ?)');

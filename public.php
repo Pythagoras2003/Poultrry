@@ -1,91 +1,9 @@
 <?php
 $batch = get_row($pdo, 'SELECT * FROM broiler_batches ORDER BY created_at DESC LIMIT 1');
-$products = get_rows($pdo, 'SELECT * FROM products WHERE category IN ("broiler", "eggs") ORDER BY category, name');
-$notifications = get_rows($pdo, 'SELECT * FROM notifications ORDER BY created_at DESC LIMIT 5');
-
-// Handle public order submission: create customer if needed and record order
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'public_order') {
-    // Only logged-in customers may place orders now
-    if (empty($_SESSION['role']) || $_SESSION['role'] !== 'customer') {
-        $isAjax = (isset($_SERVER['HTTP_X_REQUESTED_WITH']) && $_SERVER['HTTP_X_REQUESTED_WITH'] === 'XMLHttpRequest') || (!empty($_POST['ajax']) && $_POST['ajax'] == '1');
-        if ($isAjax) {
-            header('Content-Type: application/json');
-            echo json_encode(['success' => false, 'message' => 'Please login to place orders.', 'redirect' => true, 'url' => 'index.php?page=login']);
-            exit;
-        }
-        flash('Please login to place orders.', 'error');
-        header('Location: index.php?page=login');
-        exit;
-    }
-    $name = trim($_POST['name'] ?? '');
-    $phone = trim($_POST['phone'] ?? '');
-    $product_id = intval($_POST['product_id'] ?? 0);
-    $quantity = max(1, intval($_POST['quantity'] ?? 1));
-    $delivery_instructions = trim($_POST['delivery_instructions'] ?? '');
-
-    if ($name === '' || $phone === '') {
-        flash('Please provide your name and phone number.', 'error');
-    } elseif ($product_id <= 0) {
-        flash('Please select a product to order.', 'error');
-    } else {
-        // find existing customer by phone or create
-        $existing = get_row($pdo, 'SELECT * FROM customers WHERE phone = ? LIMIT 1', [$phone]);
-        if ($existing) {
-            $customer_id = $existing['id'];
-            // append notes
-            $notes = trim($existing['notes'] . "\nPublic order: " . $delivery_instructions);
-            $pdo->prepare('UPDATE customers SET notes = ? WHERE id = ?')->execute([$notes, $customer_id]);
-        } else {
-            $notes = "Public order - delivery: $delivery_instructions";
-            $stmt = $pdo->prepare('INSERT INTO customers (name, phone, source, notes, created_at) VALUES (?, ?, ?, ?, ?)');
-            $stmt->execute([$name, $phone, 'public', $notes, date('Y-m-d H:i:s')]);
-            $customer_id = $pdo->lastInsertId();
-        }
-
-        $product = get_row($pdo, 'SELECT * FROM products WHERE id = ?', [$product_id]);
-        if (!$product) {
-            flash('Selected product not found.', 'error');
-        } elseif ($product['stock'] < $quantity) {
-            flash('Not enough stock available for that product.', 'error');
-        } else {
-            $total = $product['price'] * $quantity;
-            $stmt = $pdo->prepare('INSERT INTO orders (customer_id, product_id, quantity, total, status, delivery_instructions, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
-                $stmt->execute([$customer_id, $product_id, $quantity, $total, 'pending', $delivery_instructions ?: null, date('Y-m-d H:i:s')]);
-                $pdo->prepare('UPDATE products SET stock = stock - ? WHERE id = ?')->execute([$quantity, $product_id]);
-
-                // Prepare notification payload
-                $orderId = $pdo->lastInsertId();
-                $waText = "Order #{$orderId}: {$product['name']} x{$quantity} - E" . number_format($product['price'],2) . ". Customer: {$name} ({$phone}). Delivery: {$delivery_instructions}.";
-                $waLink = 'https://wa.me/?text=' . rawurlencode($waText);
-
-                // Attempt to send admin email (best-effort)
-                $emailSent = false;
-                if (defined('ADMIN_EMAIL') && filter_var(ADMIN_EMAIL, FILTER_VALIDATE_EMAIL)) {
-                    $subject = "New public order #{$orderId}";
-                    $body = "Order ID: {$orderId}\nProduct: {$product['name']}\nQuantity: {$quantity}\nTotal: E" . number_format($total,2) . "\nCustomer: {$name} ({$phone})\nDelivery instructions: {$delivery_instructions}\n";
-                    $headers = 'From: no-reply@' . ($_SERVER['SERVER_NAME'] ?? 'localhost') . "\r\n" . 'Content-Type: text/plain; charset=utf-8';
-                    try {
-                        $emailSent = @mail(ADMIN_EMAIL, $subject, $body, $headers);
-                    } catch (Exception $e) {
-                        $emailSent = false;
-                    }
-                }
-
-                // If AJAX request, return JSON response for client to show confirmation
-                $isAjax = (isset($_SERVER['HTTP_X_REQUESTED_WITH']) && $_SERVER['HTTP_X_REQUESTED_WITH'] === 'XMLHttpRequest') || (!empty($_POST['ajax']) && $_POST['ajax'] == '1');
-                if ($isAjax) {
-                    header('Content-Type: application/json');
-                    echo json_encode(['success' => true, 'message' => 'Order placed', 'order_id' => $orderId, 'wa' => $waLink, 'email_sent' => $emailSent]);
-                    exit;
-                }
-
-                flash('Thank you! Your order has been placed. We will contact you to confirm delivery details.');
-                header('Location: index.php');
-                exit;
-        }
-    }
-}
+$products = get_rows($pdo, 'SELECT * FROM products WHERE category IN ("broiler", "eggs") AND is_active = 1 ORDER BY category, name');
+$notifications = get_rows($pdo, 'SELECT * FROM notifications WHERE audience = ? AND customer_id IS NULL ORDER BY created_at DESC LIMIT 5', ['customers']);
 ?>
+<?php show_flash(); ?>
 <div class="card hero-card">
     <div>
         <div class="eyebrow">Live farm overview</div>
@@ -157,8 +75,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'publi
     </div>
     <div class="product-grid">
         <?php foreach ($products as $product): ?>
-            <?php $status = $product['stock'] > 20 ? 'Ready' : ($product['stock'] > 5 ? 'Low' : 'Almost gone'); ?>
-            <?php $text = rawurlencode("Farm update: {$product['name']} - E" . number_format($product['price'], 2) . " (Stock: {$product['stock']} - {$status}). Reply to book."); ?>
+            <?php
+            $stock = (int)$product['stock'];
+            $isAvailable = $stock > 0;
+            $status = !$isAvailable ? 'Out of stock' : ($stock > 20 ? 'Ready' : ($stock > 5 ? 'Low' : 'Almost gone'));
+            $text = rawurlencode("Farm update: {$product['name']} - E" . number_format($product['price'], 2) . " (Stock: {$product['stock']} - {$status}). Reply to book.");
+            ?>
             <article class="product-card">
                 <h3><?php echo h($product['name']); ?></h3>
                 <div class="price">E<?php echo number_format($product['price'], 2); ?></div>
@@ -168,9 +90,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'publi
                 </p>
                 <a class="button whatsapp-button" href="https://wa.me/?text=<?php echo $text; ?>" target="_blank" rel="noopener">Share</a>
                 <?php if (!empty($_SESSION['role']) && $_SESSION['role'] === 'customer'): ?>
-                    <button class="button" type="button" data-product-id="<?php echo h($product['id']); ?>" data-product-name="<?php echo h($product['name']); ?>" data-product-price="<?php echo h(number_format($product['price'], 2, '.', '')); ?>" style="margin-top:10px;">Order this product</button>
+                    <button class="button" type="button" data-product-id="<?php echo h($product['id']); ?>" data-product-name="<?php echo h($product['name']); ?>" data-product-price="<?php echo h(number_format($product['price'], 2, '.', '')); ?>" data-product-stock="<?php echo h($stock); ?>" style="margin-top:10px;" <?php echo $isAvailable ? '' : 'disabled'; ?>>
+                        <?php echo $isAvailable ? 'Order this product' : 'Out of stock'; ?>
+                    </button>
                 <?php else: ?>
-                    <a class="button" href="index.php?page=login" style="margin-top:10px;">Login to order</a>
+                    <?php if ($isAvailable): ?>
+                        <a class="button" href="index.php?page=login" style="margin-top:10px;">Login to order</a>
+                    <?php else: ?>
+                        <button class="button" type="button" disabled style="margin-top:10px;">Out of stock</button>
+                    <?php endif; ?>
                 <?php endif; ?>
             </article>
         <?php endforeach; ?>

@@ -1,26 +1,5 @@
 <?php
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_GET['action'] ?? '') === 'add') {
-    $customer_id = intval($_POST['customer_id'] ?? 0);
-    $product_id = intval($_POST['product_id'] ?? 0);
-    $quantity = max(1, intval($_POST['quantity'] ?? 1));
-    $delivery_instructions = trim($_POST['delivery_instructions'] ?? '');
-    $customer = get_row($pdo, 'SELECT * FROM customers WHERE id = ?', [$customer_id]);
-    $product = get_row($pdo, 'SELECT * FROM products WHERE id = ?', [$product_id]);
-    if (!$customer || !$product) {
-        flash('Valid customer and product are required.', 'error');
-    } elseif ($product['stock'] < $quantity) {
-        flash('Not enough stock for this product.', 'error');
-    } else {
-        $total = $product['price'] * $quantity;
-        $stmt = $pdo->prepare('INSERT INTO orders (customer_id, product_id, quantity, total, status, delivery_instructions, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
-        $stmt->execute([$customer_id, $product_id, $quantity, $total, 'confirmed', $delivery_instructions ?: null, date('Y-m-d H:i:s')]);
-        $pdo->prepare('UPDATE products SET stock = stock - ? WHERE id = ?')->execute([$quantity, $product_id]);
-        flash('Order recorded and inventory updated.');
-        header('Location: index.php?page=orders');
-        exit;
-    }
-}
-$products = get_rows($pdo, 'SELECT * FROM products ORDER BY category, name');
+$products = get_rows($pdo, 'SELECT * FROM products WHERE is_active = 1 ORDER BY category, name');
 
 if (!empty($_SESSION['role']) && $_SESSION['role'] === 'customer') {
     // Customer: show only their orders
@@ -32,6 +11,7 @@ if (!empty($_SESSION['role']) && $_SESSION['role'] === 'customer') {
     $orders = get_rows($pdo, 'SELECT o.*, c.name AS customer_name, p.name AS product_name FROM orders o LEFT JOIN customers c ON o.customer_id = c.id LEFT JOIN products p ON o.product_id = p.id ORDER BY o.created_at DESC');
 }
 ?>
+<?php show_flash(); ?>
 <div class="grid">
     <?php if (empty($_SESSION['role']) || $_SESSION['role'] !== 'customer'): ?>
     <div class="card small-card">
@@ -48,7 +28,12 @@ if (!empty($_SESSION['role']) && $_SESSION['role'] === 'customer') {
             <select name="product_id" required>
                 <option value="">Select a product</option>
                 <?php foreach ($products as $product): ?>
-                    <option value="<?php echo h($product['id']); ?>"><?php echo h($product['name'] . ' - E' . number_format($product['price'], 2) . ' (' . $product['stock'] . ' in stock)'); ?></option>
+                    <?php
+                    $stock = (int)$product['stock'];
+                    $availability = $stock > 0 ? ' (' . $stock . ' in stock)' : ' (Out of stock)';
+                    $productLabel = $product['name'] . ' - E' . number_format($product['price'], 2) . $availability;
+                    ?>
+                    <option value="<?php echo h($product['id']); ?>" data-stock="<?php echo h($stock); ?>" <?php echo $stock <= 0 ? 'disabled' : ''; ?>><?php echo h($productLabel); ?></option>
                 <?php endforeach; ?>
             </select>
             <label>Quantity</label>
@@ -68,7 +53,12 @@ if (!empty($_SESSION['role']) && $_SESSION['role'] === 'customer') {
         <h2>Orders list</h2>
         <div class="table-scroll">
             <table>
-                <thead><tr><th>Customer</th><th>Product</th><th>Qty</th><th>Total</th><th>Delivery</th><th>Date</th></tr></thead>
+                <thead>
+                    <tr>
+                        <th>Customer</th><th>Product</th><th>Qty</th><th>Total</th><th>Delivery</th><th>Status</th><th>Date</th>
+                        <?php if (is_admin()): ?><th>Update status</th><?php endif; ?>
+                    </tr>
+                </thead>
                 <tbody>
                 <?php foreach ($orders as $order): ?>
                     <tr>
@@ -77,7 +67,26 @@ if (!empty($_SESSION['role']) && $_SESSION['role'] === 'customer') {
                         <td><?php echo h($order['quantity']); ?></td>
                         <td>E<?php echo number_format($order['total'], 2); ?></td>
                         <td><?php echo h($order['delivery_instructions'] ?? ''); ?></td>
+                        <td><?php echo h(get_order_status_label((string)$order['status'])); ?></td>
                         <td><?php echo h($order['created_at']); ?></td>
+                        <?php if (is_admin()): ?>
+                            <?php $nextStatuses = get_order_status_transitions((string)$order['status']); ?>
+                            <td>
+                                <?php if ($nextStatuses): ?>
+                                    <form action="index.php?page=orders&action=update_status" method="post">
+                                        <input type="hidden" name="order_id" value="<?php echo h($order['id']); ?>">
+                                        <select id="orderStatus<?php echo h($order['id']); ?>" name="status" aria-label="Next status for order #<?php echo h($order['id']); ?>" required>
+                                            <?php foreach ($nextStatuses as $nextStatus): ?>
+                                                <option value="<?php echo h($nextStatus); ?>"><?php echo h(get_order_status_label($nextStatus)); ?></option>
+                                            <?php endforeach; ?>
+                                        </select>
+                                        <button type="submit">Update</button>
+                                    </form>
+                                <?php else: ?>
+                                    <span class="hint">No further actions</span>
+                                <?php endif; ?>
+                            </td>
+                        <?php endif; ?>
                     </tr>
                 <?php endforeach; ?>
                 </tbody>

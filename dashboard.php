@@ -4,12 +4,12 @@ $customers = get_rows($pdo, 'SELECT * FROM customers ORDER BY created_at DESC LI
 $egg_collections = get_rows($pdo, 'SELECT * FROM egg_collections ORDER BY collected_at DESC LIMIT 8');
 $notifications = get_rows($pdo, 'SELECT * FROM notifications ORDER BY created_at DESC LIMIT 8');
 $batch = get_row($pdo, 'SELECT * FROM broiler_batches ORDER BY created_at DESC LIMIT 1');
-$analytics = get_row($pdo, 'SELECT COUNT(*) AS total_orders, IFNULL(SUM(total), 0) AS revenue FROM orders');
-$today = get_row($pdo, 'SELECT COUNT(*) AS todays_orders, IFNULL(SUM(total), 0) AS todays_revenue FROM orders WHERE DATE(created_at) = DATE(?)', [date('Y-m-d')]);
-$egg_totals = get_row($pdo, 'SELECT IFNULL(SUM(crate_30),0) AS crate_30, IFNULL(SUM(crate_60),0) AS crate_60, IFNULL(SUM(singles),0) AS singles FROM egg_collections');
-$stock_total = get_row($pdo, "SELECT IFNULL(SUM(stock),0) AS total_stock FROM products WHERE category = 'eggs'");
-$low_stock = get_rows($pdo, "SELECT name, stock FROM products WHERE stock <= 5 ORDER BY stock ASC");
-$products = get_rows($pdo, "SELECT * FROM products WHERE category = 'eggs' ORDER BY name");
+$analytics = get_row($pdo, "SELECT COUNT(*) AS total_orders, IFNULL(SUM(total), 0) AS revenue FROM orders WHERE COALESCE(status, '') <> 'cancelled'");
+$today = get_row($pdo, "SELECT COUNT(*) AS todays_orders, IFNULL(SUM(total), 0) AS todays_revenue FROM orders WHERE DATE(created_at) = DATE(?) AND COALESCE(status, '') <> 'cancelled'", [date('Y-m-d')]);
+$egg_totals = get_row($pdo, 'SELECT IFNULL(SUM(crate_30),0) AS crate_30, IFNULL(SUM(singles),0) AS singles FROM egg_collections');
+$stock_total = get_row($pdo, "SELECT IFNULL(SUM(stock),0) AS total_stock FROM products WHERE category = 'eggs' AND is_active = 1");
+$low_stock = get_rows($pdo, 'SELECT name, COALESCE(stock, 0) AS stock, low_stock_threshold FROM products WHERE COALESCE(stock, 0) <= low_stock_threshold AND is_active = 1 ORDER BY stock ASC');
+$products = get_rows($pdo, "SELECT * FROM products WHERE category = 'eggs' AND is_active = 1 ORDER BY name");
 ?>
 <div class="grid stats-grid">
     <div class="card stat-card total fade-in">
@@ -50,7 +50,7 @@ $products = get_rows($pdo, "SELECT * FROM products WHERE category = 'eggs' ORDER
         <?php if (!empty($low_stock)): ?>
             <ul class="item-list">
                 <?php foreach ($low_stock as $item): ?>
-                    <li><?php echo h($item['name']); ?> stock is low: <?php echo h($item['stock']); ?> left</li>
+                    <li><?php echo h($item['name']); ?>: <?php echo h($item['stock']); ?> left (alert at <?php echo h($item['low_stock_threshold']); ?>)</li>
                 <?php endforeach; ?>
             </ul>
         <?php else: ?>
@@ -100,7 +100,10 @@ $products = get_rows($pdo, "SELECT * FROM products WHERE category = 'eggs' ORDER
         <h2>Latest notifications</h2>
         <ul class="item-list">
             <?php foreach ($notifications as $note): ?>
-                <li><strong><?php echo h($note['title']); ?>:</strong> <?php echo h($note['message']); ?></li>
+                <li>
+                    <strong><?php echo $note['audience'] === 'admin' ? 'Admin alert — ' : 'Customer update — '; ?><?php echo h($note['title']); ?>:</strong>
+                    <?php echo h($note['message']); ?>
+                </li>
             <?php endforeach; ?>
         </ul>
     </div>
@@ -110,14 +113,15 @@ $products = get_rows($pdo, "SELECT * FROM products WHERE category = 'eggs' ORDER
     <div class="card">
         <h2>Recent orders</h2>
         <table>
-            <thead><tr><th>Customer</th><th>Product</th><th>Qty</th><th>Total</th></tr></thead>
+            <thead><tr><th>Customer</th><th>Product</th><th>Qty</th><th>Total</th><th>Status</th></tr></thead>
             <tbody>
             <?php foreach ($orders as $order): ?>
                 <tr>
                     <td><?php echo h($order['customer_name']); ?></td>
                     <td><?php echo h($order['product_name']); ?></td>
                     <td><?php echo h($order['quantity']); ?></td>
-                    <td>K<?php echo number_format($order['total'], 2); ?></td>
+                    <td>E<?php echo number_format($order['total'], 2); ?></td>
+                    <td><?php echo h(get_order_status_label((string)$order['status'])); ?></td>
                 </tr>
             <?php endforeach; ?>
             </tbody>
@@ -126,13 +130,12 @@ $products = get_rows($pdo, "SELECT * FROM products WHERE category = 'eggs' ORDER
     <div class="card">
         <h2>Recent egg collections</h2>
         <table>
-            <thead><tr><th>Date</th><th>30s</th><th>60s</th><th>Singles</th></tr></thead>
+            <thead><tr><th>Date</th><th>30-pack crates</th><th>Singles</th></tr></thead>
             <tbody>
             <?php foreach ($egg_collections as $row): ?>
                 <tr>
                     <td><?php echo h($row['collected_at']); ?></td>
                     <td><?php echo h($row['crate_30']); ?></td>
-                    <td><?php echo h($row['crate_60']); ?></td>
                     <td><?php echo h($row['singles']); ?></td>
                 </tr>
             <?php endforeach; ?>

@@ -67,10 +67,11 @@ if (!isset($pdo)) {
         </div>
         </a>
         <div class="top-actions">
-            <div class="theme-toggle" title="Toggle dark mode">
-                <div id="themeSwitch" class="switch" role="button" tabindex="0" aria-pressed="false" aria-label="Toggle dark mode">
-                    <div class="knob"></div>
-                </div>
+            <div class="theme-toggle">
+                <span>Dark mode</span>
+                <button id="themeSwitch" class="switch" type="button" aria-pressed="false" aria-label="Switch to dark mode">
+                    <span class="knob" aria-hidden="true"></span>
+                </button>
             </div>
             <?php if (!empty($_SESSION['user'])): ?>
                 <span class="user-badge">Logged in as <?php echo h($_SESSION['user']); ?></span>
@@ -81,7 +82,10 @@ if (!isset($pdo)) {
             <?php endif; ?>
         </div>
     </div>
-    <nav class="tab-bar left-nav" role="tablist">
+    <button id="navToggle" class="nav-toggle" type="button" aria-expanded="false" aria-controls="primaryNav" hidden>
+        Menu
+    </button>
+    <nav id="primaryNav" class="tab-bar left-nav" aria-label="Main navigation">
         <?php
         // Role-based navigation
         if (!empty($_SESSION['role']) && $_SESSION['role'] === 'admin') {
@@ -94,6 +98,8 @@ if (!isset($pdo)) {
             echo build_menu_item('eggs', 'Eggs');
             echo build_menu_item('notifications', 'Updates');
             echo build_menu_item('reports', 'Reports');
+            echo build_menu_item('expenses', 'Expenses');
+            echo build_menu_item('backups', 'Backups');
         } elseif (!empty($_SESSION['role']) && $_SESSION['role'] === 'customer') {
             // Customer sees only customer-related pages
             echo build_menu_item('orders', 'My Orders');
@@ -113,24 +119,61 @@ if (!isset($pdo)) {
 // Theme toggle: persist preference in localStorage
 (function(){
     var switchEl = document.getElementById('themeSwitch');
+    var saved = null;
+    try {
+        saved = window.localStorage.getItem('simgci-theme');
+    } catch (error) {
+        // The theme still works for this page when browser storage is unavailable.
+    }
+
     function applyMode(mode){
         if(mode === 'dark') document.documentElement.classList.add('dark-mode');
         else document.documentElement.classList.remove('dark-mode');
         switchEl.classList.toggle('on', mode === 'dark');
-        switchEl.setAttribute('aria-pressed', mode === 'dark');
+        switchEl.setAttribute('aria-pressed', mode === 'dark' ? 'true' : 'false');
+        switchEl.setAttribute('aria-label', mode === 'dark' ? 'Switch to light mode' : 'Switch to dark mode');
     }
-    var saved = localStorage.getItem('simgci-theme');
-    if(saved) applyMode(saved);
-    else if(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) applyMode('dark');
+    var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+    applyMode(saved === 'dark' || saved === 'light' ? saved : (prefersDark ? 'dark' : 'light'));
 
     function toggle(){
         var isDark = document.documentElement.classList.contains('dark-mode');
         var next = isDark ? 'light' : 'dark';
         applyMode(next);
-        localStorage.setItem('simgci-theme', next);
+        try {
+            window.localStorage.setItem('simgci-theme', next);
+        } catch (error) {
+            // Keep the selected theme for this page when browser storage is unavailable.
+        }
     }
     switchEl.addEventListener('click', toggle);
-    switchEl.addEventListener('keydown', function(e){ if(e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } });
+})();
+
+(function(){
+    var toggle = document.getElementById('navToggle');
+    var nav = document.getElementById('primaryNav');
+    if (!toggle || !nav) return;
+
+    toggle.hidden = false;
+    nav.classList.add('is-collapsible');
+    toggle.addEventListener('click', function(){
+        var isOpen = toggle.getAttribute('aria-expanded') === 'true';
+        toggle.setAttribute('aria-expanded', isOpen ? 'false' : 'true');
+        nav.classList.toggle('is-open', !isOpen);
+    });
+    nav.addEventListener('keydown', function(event){
+        if (event.key === 'Escape' && toggle.getAttribute('aria-expanded') === 'true') {
+            toggle.setAttribute('aria-expanded', 'false');
+            nav.classList.remove('is-open');
+            toggle.focus();
+        }
+    });
+    nav.addEventListener('click', function(event){
+        if (event.target.closest('a')) {
+            toggle.setAttribute('aria-expanded', 'false');
+            nav.classList.remove('is-open');
+        }
+    });
 })();
     // Triple-click on the app logo opens the hidden admin login entry
     (function(){
@@ -158,18 +201,6 @@ if (!isset($pdo)) {
             if(timer) clearTimeout(timer);
             timer = setTimeout(function(){ clicks = 0; timer = null; }, 800);
         });
-    })();
-    // Live UI: gently cycle the hue variable to create a subtle animated accent
-    (function(){
-        var hue = 140;
-        var direction = 1;
-        function step(){
-            hue += direction * 0.6;
-            if (hue > 200) direction = -1;
-            if (hue < 100) direction = 1;
-            document.documentElement.style.setProperty('--hue', Math.round(hue));
-        }
-        setInterval(step, 180);
     })();
 </script>
 <main class="container">

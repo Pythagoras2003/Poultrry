@@ -1,45 +1,64 @@
 <?php
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_GET['action'] ?? '') === 'send') {
-    $title = trim($_POST['title'] ?? '');
-    $message = trim($_POST['message'] ?? '');
-    if ($title === '' || $message === '') {
-        flash('Notification title and message are required.', 'error');
-    } else {
-        $pdo->prepare('INSERT INTO notifications (title, message, created_at) VALUES (?, ?, ?)')
-            ->execute([$title, $message, date('Y-m-d H:i:s')]);
-        flash('Notification saved for customers.');
-        header('Location: index.php?page=notifications');
-        exit;
-    }
-}
-$notifications = get_rows($pdo, 'SELECT * FROM notifications ORDER BY created_at DESC');
+$isAdmin = is_admin();
+$isCustomer = is_customer();
+$notifications = $isAdmin
+    ? get_rows($pdo, 'SELECT * FROM notifications ORDER BY created_at DESC')
+    : ($isCustomer && !empty($_SESSION['customer_id'])
+        ? get_rows($pdo, 'SELECT * FROM notifications WHERE audience = ? AND (customer_id IS NULL OR customer_id = ?) ORDER BY created_at DESC', ['customers', (int)$_SESSION['customer_id']])
+        : get_rows($pdo, 'SELECT * FROM notifications WHERE audience = ? AND customer_id IS NULL ORDER BY created_at DESC', ['customers']));
 ?>
+<?php show_flash(); ?>
 <div class="grid">
+    <?php if ($isAdmin): ?>
     <div class="card small-card">
-        <h2>Send update</h2>
+        <h2>Publish customer update</h2>
         <form action="index.php?page=notifications&action=send" method="post">
-            <label>Title</label>
-            <input type="text" name="title" required>
-            <label>Message</label>
-            <textarea name="message" required></textarea>
-            <button type="submit">Save update</button>
+            <label for="notificationTitle">Title</label>
+            <input id="notificationTitle" type="text" name="title" required>
+            <label for="notificationMessage">Message</label>
+            <textarea id="notificationMessage" name="message" required></textarea>
+            <button type="submit">Publish update</button>
         </form>
     </div>
+    <?php endif; ?>
     <div class="card small-card">
-        <h2>Update log</h2>
-        <table>
-            <thead><tr><th>Date</th><th>Title</th><th>Message</th><th>Share</th></tr></thead>
-            <tbody>
-            <?php foreach ($notifications as $note): ?>
-                <?php $waText = rawurlencode($note['title'] . ' - ' . $note['message']); ?>
-                <tr>
-                    <td><?php echo h($note['created_at']); ?></td>
-                    <td><?php echo h($note['title']); ?></td>
-                    <td><?php echo h($note['message']); ?></td>
-                    <td><a class="button whatsapp-button" href="https://wa.me/?text=<?php echo $waText; ?>" target="_blank" rel="noopener">Share</a></td>
-                </tr>
-            <?php endforeach; ?>
-            </tbody>
-        </table>
+        <h2><?php echo $isAdmin ? 'Notification log' : 'Farm updates & order notifications'; ?></h2>
+        <?php if (!$notifications): ?>
+            <p class="hint">There are no updates to show yet.</p>
+        <?php else: ?>
+            <div class="table-scroll">
+                <table>
+                    <thead>
+                    <tr>
+                        <th>Date</th>
+                        <?php if ($isAdmin): ?><th>Audience</th><?php endif; ?>
+                        <th>Title</th>
+                        <th>Message</th>
+                        <?php if ($isAdmin): ?><th>Share</th><?php endif; ?>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <?php foreach ($notifications as $note): ?>
+                        <tr>
+                            <td><?php echo h($note['created_at']); ?></td>
+                            <?php if ($isAdmin): ?>
+                                <td><?php echo $note['audience'] === 'admin' ? 'Admin alert' : (!empty($note['customer_id']) ? 'Customer order update' : 'Customer update'); ?></td>
+                            <?php endif; ?>
+                            <td><?php echo h($note['title']); ?></td>
+                            <td><?php echo h($note['message']); ?></td>
+                            <?php if ($isAdmin): ?>
+                                <td>
+                                    <?php if ($note['audience'] === 'customers' && empty($note['customer_id'])): ?>
+                                        <?php $waText = rawurlencode($note['title'] . ' - ' . $note['message']); ?>
+                                        <a class="button whatsapp-button" href="https://wa.me/?text=<?php echo $waText; ?>" target="_blank" rel="noopener">Share</a>
+                                    <?php endif; ?>
+                                </td>
+                            <?php endif; ?>
+                        </tr>
+                    <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        <?php endif; ?>
     </div>
 </div>

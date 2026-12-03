@@ -5,18 +5,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_GET['action'] ?? '') === 'save')
     $price = max(0, floatval($_POST['price'] ?? 0));
     $unit = trim($_POST['unit'] ?? '');
     $category = trim($_POST['category'] ?? '');
-    $stock = max(0, intval($_POST['stock'] ?? 0));
-    if ($name === '' || $category === '') {
-        flash('Product name and category are required.', 'error');
+    $stock = filter_var($_POST['stock'] ?? '0', FILTER_VALIDATE_INT);
+    $lowStockThreshold = filter_var($_POST['low_stock_threshold'] ?? '5', FILTER_VALIDATE_INT);
+    if ($name === '' || $category === '' || $stock === false || $stock < 0 || $lowStockThreshold === false || $lowStockThreshold < 0) {
+        flash('Product name, category, stock, and alert threshold must be valid.', 'error');
     } else {
-        $pdo->prepare('INSERT INTO products (name, description, price, unit, category, stock, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-            ->execute([$name, $description, $price, $unit, $category, $stock, date('Y-m-d H:i:s')]);
+        $pdo->prepare('INSERT INTO products (name, description, price, unit, category, stock, low_stock_threshold, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+            ->execute([$name, $description, $price, $unit, $category, $stock, $lowStockThreshold, date('Y-m-d H:i:s')]);
+        sync_low_stock_alerts($pdo);
         flash('Product added successfully.');
         header('Location: index.php?page=products');
         exit;
     }
 }
-$products = get_rows($pdo, 'SELECT * FROM products ORDER BY category, name');
+$products = get_rows($pdo, 'SELECT * FROM products WHERE is_active = 1 ORDER BY category, name');
 ?>
 <div class="grid">
     <div class="card small-card">
@@ -34,6 +36,8 @@ $products = get_rows($pdo, 'SELECT * FROM products ORDER BY category, name');
             <input type="text" name="category" placeholder="broiler, eggs" required>
             <label>Stock</label>
             <input type="number" name="stock" value="0" min="0" required>
+            <label>Low-stock alert threshold</label>
+            <input type="number" name="low_stock_threshold" value="5" min="0" required>
             <button type="submit">Save product</button>
         </form>
     </div>

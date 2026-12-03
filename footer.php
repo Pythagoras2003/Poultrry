@@ -14,6 +14,7 @@
             <div class="modal-product" style="margin-bottom:10px;">
                 <strong id="modalProductName"></strong>
                 <div id="modalProductPrice" class="hint"></div>
+                <div id="modalProductStock" class="hint"></div>
             </div>
             <form id="orderForm" action="index.php?page=public" method="post">
                 <input type="hidden" name="action" value="public_order">
@@ -51,6 +52,8 @@
                 <input type="number" step="0.01" name="price" id="invPrice" required>
                 <label>Stock</label>
                 <input type="number" name="stock" id="invStock" value="0" min="0" required>
+                <label>Low-stock alert threshold</label>
+                <input type="number" name="low_stock_threshold" id="invLowStockThreshold" value="5" min="0" required>
                 <div style="display:flex;gap:10px;margin-top:12px;">
                     <button type="submit" class="button">Save</button>
                     <button type="button" id="invDelete" class="button secondary">Delete</button>
@@ -72,6 +75,8 @@
                 <input type="number" step="0.01" name="price" id="addPrice" value="0.00" required>
                 <label>Stock</label>
                 <input type="number" name="stock" id="addStock" value="0" min="0" required>
+                <label>Low-stock alert threshold</label>
+                <input type="number" name="low_stock_threshold" id="addLowStockThreshold" value="5" min="0" required>
                 <label>Category</label>
                 <select name="category" id="addCategory">
                     <option value="eggs">Eggs</option>
@@ -108,6 +113,7 @@
         var deliveryEl = document.getElementById('modalDelivery');
         var productNameEl = document.getElementById('modalProductName');
         var productPriceEl = document.getElementById('modalProductPrice');
+        var productStockEl = document.getElementById('modalProductStock');
         var totalEl = document.getElementById('modalTotal');
         var submitBtn = document.getElementById('orderSubmit');
         function show(){ modal.setAttribute('aria-hidden','false'); document.documentElement.classList.add('modal-open'); }
@@ -123,11 +129,14 @@
                 var id = btn.getAttribute('data-product-id');
                 var name = btn.getAttribute('data-product-name');
                 var price = btn.getAttribute('data-product-price') || '0';
+                var stock = parseInt(btn.getAttribute('data-product-stock'), 10) || 0;
                 title.textContent = 'Order: ' + name;
                 productNameEl.textContent = name;
                 productPriceEl.textContent = 'Price: E' + parseFloat(price).toFixed(2);
+                productStockEl.textContent = 'Available: ' + stock;
                 prodId.value = id;
                 qtyEl.value = 1;
+                qtyEl.max = stock;
                 totalEl.textContent = 'Total: E' + computeTotal(price, 1);
                 // Prefill with logged-in customer's info when available
                 nameEl.value = prefill.name || '';
@@ -163,6 +172,9 @@
             var qty = parseInt(qtyEl.value) || 0;
             if(name === '' || phone === ''){ alert('Name and phone are required.'); nameEl.focus(); return; }
             if(qty <= 0){ alert('Quantity must be at least 1'); qtyEl.focus(); return; }
+            var productButton = document.querySelector('button[data-product-id="' + prodId.value + '"]');
+            var availableStock = productButton ? (parseInt(productButton.getAttribute('data-product-stock'), 10) || 0) : 0;
+            if(qty > availableStock){ alert('Only ' + availableStock + ' units are currently in stock.'); qtyEl.focus(); return; }
             // sanitize phone: keep digits and plus
             var normalized = phone.replace(/[^0-9+]/g, '');
             phoneEl.value = normalized;
@@ -195,7 +207,10 @@
                     html += '<p>Open or copy the WhatsApp confirmation below to share:</p>';
                     html += '<p style="display:flex;gap:8px;flex-wrap:wrap;"><a class="button whatsapp-button" id="waOpen" target="_blank" rel="noopener" href="' + (data.wa || '#') + '">Open WhatsApp</a>';
                     html += '<button class="button secondary" id="waCopy">Copy link</button></p>';
-                    if (data.email_sent) html += '<p class="hint">Admin email notification sent.</p>'; else html += '<p class="hint">Admin email notification not sent (server may not be configured).</p>';
+                    if (data.admin_notified) html += '<p class="hint">The farm admin has been notified in the system dashboard.</p>';
+                    if (data.email_sent) html += '<p class="hint">An admin email notification was sent.</p>';
+                    else if (!data.email_configured) html += '<p class="hint">Email alerts are not configured; the dashboard alert is available.</p>';
+                    else html += '<p class="hint">The dashboard alert is available, but the email notification could not be sent.</p>';
                     html += '<p class="hint">This dialog will close automatically.</p>';
                     conf.innerHTML = html;
                     dialog.appendChild(conf);
@@ -213,6 +228,21 @@
         });
         // no min-date handling required for delivery instructions textarea
     })();
+    // Keep the admin order quantity within the selected product's current stock.
+    (function(){
+        var orderForm = document.querySelector('form[action="index.php?page=orders&action=add"]');
+        if (!orderForm) return;
+        var productSelect = orderForm.querySelector('select[name="product_id"]');
+        var quantityInput = orderForm.querySelector('input[name="quantity"]');
+        function updateQuantityLimit(){
+            var option = productSelect.options[productSelect.selectedIndex];
+            var stock = option ? parseInt(option.getAttribute('data-stock'), 10) : 0;
+            if (stock > 0) quantityInput.max = stock;
+            else quantityInput.removeAttribute('max');
+        }
+        productSelect.addEventListener('change', updateQuantityLimit);
+        updateQuantityLimit();
+    })();
     // Inventory modal logic (admin only)
     (function(){
         var invModal = document.getElementById('invModal');
@@ -222,18 +252,19 @@
         var invName = document.getElementById('invName');
         var invPrice = document.getElementById('invPrice');
         var invStock = document.getElementById('invStock');
+        var invLowStockThreshold = document.getElementById('invLowStockThreshold');
         var invDelete = document.getElementById('invDelete');
         function show(){ invModal.setAttribute('aria-hidden','false'); document.documentElement.classList.add('modal-open'); }
         function hide(){ invModal.setAttribute('aria-hidden','true'); document.documentElement.classList.remove('modal-open'); }
-        document.querySelectorAll('button[data-inv-edit-id]').forEach(function(btn){
-            btn.addEventListener('click', function(){
-                var id = btn.getAttribute('data-inv-edit-id');
-                var name = btn.getAttribute('data-inv-name');
-                var price = btn.getAttribute('data-inv-price');
-                var stock = btn.getAttribute('data-inv-stock') || '0';
-                invId.value = id; invName.value = name; invPrice.value = price; invStock.value = stock;
-                show();
-            });
+        document.addEventListener('click', function(event){
+            var btn = event.target && event.target.closest ? event.target.closest('button[data-inv-edit-id]') : null;
+            if (!btn) return;
+            invId.value = btn.getAttribute('data-inv-edit-id');
+            invName.value = btn.getAttribute('data-inv-name');
+            invPrice.value = btn.getAttribute('data-inv-price');
+            invStock.value = btn.getAttribute('data-inv-stock') || '0';
+            invLowStockThreshold.value = btn.getAttribute('data-inv-low-stock-threshold') || '5';
+            show();
         });
         invModal.querySelector('.modal-close').addEventListener('click', hide);
         invModal.addEventListener('click', function(e){ if(e.target === invModal) hide(); });
@@ -252,8 +283,11 @@
                         row.querySelector('.p-name').textContent = data.name;
                         row.querySelector('.p-price').textContent = 'E' + parseFloat(data.price).toFixed(2);
                         row.querySelector('.p-stock').textContent = data.stock;
+                        row.querySelector('.p-threshold').textContent = data.low_stock_threshold;
                         var stock = parseInt(data.stock) || 0;
                         row.querySelector('.p-value').textContent = 'E' + (stock * parseFloat(data.price)).toFixed(2);
+                        var editButton = row.querySelector('button[data-inv-edit-id]');
+                        if (editButton) editButton.setAttribute('data-inv-low-stock-threshold', data.low_stock_threshold);
                     }
                     hide();
                 }).catch(function(){ alert('Could not reach server'); });
@@ -295,11 +329,32 @@
                     var tbody = document.querySelector('table tbody');
                     if(tbody){
                         var tr = document.createElement('tr'); tr.setAttribute('data-product-id', data.id);
-                        tr.innerHTML = '<td class="p-name">'+data.name+'</td>' +
-                                       '<td class="p-stock">'+data.stock+'</td>' +
-                                       '<td class="p-price">E'+parseFloat(data.price).toFixed(2)+'</td>' +
-                                       '<td class="p-value">E'+(parseInt(data.stock)||0 * parseFloat(data.price)).toFixed(2)+'</td>' +
-                                       '<td><button class="button" data-inv-edit-id="'+data.id+'" data-inv-name="'+data.name+'" data-inv-price="'+parseFloat(data.price).toFixed(2)+'" data-inv-stock="'+data.stock+'">Edit</button></td>';
+                        var stock = parseInt(data.stock, 10) || 0;
+                        var price = parseFloat(data.price) || 0;
+                        [
+                            ['p-name', data.name],
+                            ['p-stock', stock],
+                            ['p-threshold', data.low_stock_threshold],
+                            ['p-price', 'E' + price.toFixed(2)],
+                            ['p-value', 'E' + (stock * price).toFixed(2)]
+                        ].forEach(function(cellData){
+                            var cell = document.createElement('td');
+                            cell.className = cellData[0];
+                            cell.textContent = cellData[1];
+                            tr.appendChild(cell);
+                        });
+                        var actionCell = document.createElement('td');
+                        var editButton = document.createElement('button');
+                        editButton.className = 'button';
+                        editButton.type = 'button';
+                        editButton.textContent = 'Edit';
+                        editButton.setAttribute('data-inv-edit-id', data.id);
+                        editButton.setAttribute('data-inv-name', data.name);
+                        editButton.setAttribute('data-inv-price', price.toFixed(2));
+                        editButton.setAttribute('data-inv-stock', stock);
+                        editButton.setAttribute('data-inv-low-stock-threshold', data.low_stock_threshold);
+                        actionCell.appendChild(editButton);
+                        tr.appendChild(actionCell);
                         tbody.appendChild(tr);
                     }
                     hide();

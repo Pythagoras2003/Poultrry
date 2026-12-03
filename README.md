@@ -34,5 +34,9 @@ A simple PHP farm management system for broilers and egg orders.
 - Netlify build settings are in `netlify.toml`: build command `npm run build`, publish directory `dist`.
 - For local frontend work, run `npm ci` and `npm run dev`. Run `npm run build` to type-check and create the production bundle.
 - Add `SUPABASE_URL` and `SUPABASE_ANON_KEY` to Netlify environment variables when the Supabase project is ready. `.env.example` shows the variable names; never commit real values.
-- The current Netlify page is only the migration foundation. Inventory, authentication, orders, reports, and other data workflows must be ported before it replaces the PHP app.
+- The initial database schema is in `migrations/20261203130000_initial_schema.sql`. For the new Supabase project, run it once in the Supabase SQL Editor. It creates the farm tables, Auth profile hook, row-level security policies, and a database readiness RPC; it does not copy data from the PHP database.
+- The legacy username/password accounts are not automatically transferred to Supabase Auth; existing users will need a planned email-based account setup or password-reset process before launch.
+- Orders are read-only for customers until the stock-reserving order workflow is implemented. Do not enable customer writes directly in Supabase.
+- The health endpoint now calls the database readiness RPC, so a green status confirms the database is responding, not that farm workflows are complete.
+- The current Netlify page remains a migration foundation. Inventory, authentication, orders, reports, and other data workflows must be ported and tested before it replaces the PHP app.
 - The SQLite database and backup files are intentionally excluded from Git. Do not upload them to Netlify or commit them to the public repository.

@@ -8,6 +8,7 @@ type BackendStatus =
   | { state: 'checking' }
   | { state: 'ready' }
   | { state: 'needs-configuration'; missing: string[] }
+  | { state: 'database-not-ready' }
   | { state: 'unavailable' };
 
 function App() {
@@ -18,7 +19,8 @@ function App() {
 
     fetch('/api/health')
       .then(async (response) => {
-        const result: { ok?: boolean; missing?: unknown } = await response.json();
+        const result: { ok?: boolean; missing?: unknown; database?: unknown } =
+          await response.json();
         if (!active) {
           return;
         }
@@ -34,6 +36,11 @@ function App() {
           result.missing.every((item): item is string => typeof item === 'string')
         ) {
           setBackend({ state: 'needs-configuration', missing: result.missing });
+          return;
+        }
+
+        if (result.database === 'unavailable') {
+          setBackend({ state: 'database-not-ready' });
           return;
         }
 
@@ -55,11 +62,13 @@ function App() {
       case 'checking':
         return 'Checking the serverless backend…';
       case 'ready':
-        return 'Netlify Functions are online and the required database environment variables are present.';
+        return 'The Supabase database is responding. Farm workflows are still being migrated.';
       case 'needs-configuration':
         return `Add these Netlify environment variables: ${backend.missing.join(', ')}.`;
+      case 'database-not-ready':
+        return 'The database did not pass its readiness check. Apply the Supabase migration and verify the project URL and publishable key.';
       case 'unavailable':
-        return 'The frontend loaded, but the serverless health check did not respond. Deploy from the Git repository so Netlify can build the functions.';
+        return 'The frontend loaded, but the Netlify health function did not respond. Check the latest deploy and its function logs.';
     }
   })();
 
@@ -102,6 +111,8 @@ function App() {
                 ? 'Checking'
                 : backend.state === 'needs-configuration'
                   ? 'Setup required'
+                  : backend.state === 'database-not-ready'
+                    ? 'Database setup'
                   : 'Unavailable'}
           </span>
         </section>

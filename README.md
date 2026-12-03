@@ -27,3 +27,12 @@ A simple PHP farm management system for broilers and egg orders.
 - Email alerts are optional. Configure a valid `SIMGCI_ADMIN_EMAIL` environment variable and a working PHP mail transport; in-app admin alerts work without email.
 - Daily backups run on the first application request each day. Restore validates the backup and saves a pre-restore safety copy.
 - The PHP SQLite3 extension is required for database backup and restore support.
+
+## Netlify migration (in progress)
+- The original PHP/SQLite app remains available as a reference; Netlify serves the new Vite frontend from `dist` and serverless functions from `netlify/functions`.
+- Connect the GitHub repository to Netlify. Do not use the file-drop deployment for the application: it does not build the frontend or deploy serverless functions.
+- Netlify build settings are in `netlify.toml`: build command `npm run build`, publish directory `dist`.
+- For local frontend work, run `npm ci` and `npm run dev`. Run `npm run build` to type-check and create the production bundle.
+- Add `SUPABASE_URL` and `SUPABASE_ANON_KEY` to Netlify environment variables when the Supabase project is ready. `.env.example` shows the variable names; never commit real values.
+- The current Netlify page is only the migration foundation. Inventory, authentication, orders, reports, and other data workflows must be ported before it replaces the PHP app.
+- The SQLite database and backup files are intentionally excluded from Git. Do not upload them to Netlify or commit them to the public repository.

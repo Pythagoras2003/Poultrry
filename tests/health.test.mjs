@@ -33,7 +33,7 @@ test('health endpoint reports configuration without exposing values', async (t) 
   });
 
   process.env.SUPABASE_URL = 'https://farm.example.invalid';
-  process.env.SUPABASE_ANON_KEY = 'test-key-not-a-secret';
+  process.env.SUPABASE_ANON_KEY = 'sb_publishable_test-key-not-a-secret';
   let healthRequestUrl = '';
   globalThis.fetch = async (input) => {
     healthRequestUrl = String(input);
@@ -47,7 +47,7 @@ test('health endpoint reports configuration without exposing values', async (t) 
   assert.equal(ready.statusCode, 200);
   assert.deepEqual(JSON.parse(ready.body ?? ''), { ok: true, database: 'connected' });
   assert.match(healthRequestUrl, /\/rest\/v1\/rpc\/app_health$/);
-  assert.equal(ready.body?.includes('test-key-not-a-secret'), false);
+  assert.equal(ready.body?.includes('sb_publishable_test-key-not-a-secret'), false);
 
   globalThis.fetch = async () => new Response('{"message":"function missing"}', {
     status: 404,
@@ -62,4 +62,12 @@ test('health endpoint reports configuration without exposing values', async (t) 
 
   const rejectedMethod = await handler({ httpMethod: 'POST' }, {});
   assert.equal(rejectedMethod.statusCode, 405);
+
+  process.env.SUPABASE_ANON_KEY = 'sb_secret_do-not-use';
+  const rejectedSecretKey = await handler({ httpMethod: 'GET' }, {});
+  assert.equal(rejectedSecretKey.statusCode, 503);
+  assert.deepEqual(JSON.parse(rejectedSecretKey.body ?? ''), {
+    ok: false,
+    invalid: ['SUPABASE_ANON_KEY'],
+  });
 });

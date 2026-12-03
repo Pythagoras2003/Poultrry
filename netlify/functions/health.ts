@@ -36,6 +36,14 @@ const handler: Handler = async (event) => {
     };
   }
 
+  if (!supabaseKey.startsWith('sb_publishable_')) {
+    return {
+      statusCode: 503,
+      headers: jsonHeaders,
+      body: JSON.stringify({ ok: false, invalid: ['SUPABASE_ANON_KEY'] }),
+    };
+  }
+
   try {
     const supabase = createClient(
       supabaseUrl,
